@@ -2,7 +2,7 @@ spring:
   application:
     name: ecotour
   datasource:
-    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:ecotour}
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5433}/${DB_NAME:ecotour}
     username: ${DB_USER:ecotour}
     password: ${DB_PASSWORD:ecotour}
   jpa:
@@ -41,3 +41,17 @@ springdoc:
   swagger-ui:
     path: /swagger-ui.html
   paths-to-match: /api/v1/**
+
+ecotour:
+  security:
+    jwt:
+      issuer: ecotour
+      secret: ${ECOTOUR_JWT_SECRET:local-dev-only-hmac-secret-key-32b}
+      ttl: 8h
+    google:
+      client-id: ${GOOGLE_CLIENT_ID:780628961951-j99iu59lg4j8jvgkng81mci4kvjcn798.apps.googleusercontent.com}
+    cors:
+      allowed-origins:
+        - ${CORS_ALLOWED_ORIGIN:http://localhost:3000}
+  qr:
+    public-base-url: ${ECOTOUR_QR_PUBLIC_BASE_URL:http://localhost:3000}

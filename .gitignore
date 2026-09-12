@@ -20,3 +20,14 @@ bin/
 *.log
 .DS_Store
 Thumbs.db
+
+web/.env
+web/.env.local
+web/.env.*.local
+web/node_modules/
+web/.next/
+
+*client_secret*.json
+
+web/.stitch/
+

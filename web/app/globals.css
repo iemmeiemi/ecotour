@@ -1,0 +1,73 @@
+@import "tailwindcss";
+
+:root {
+  --ecotour-cream: #f4efe6;
+  --ecotour-cream-soft: #fcf9f8;
+  --ecotour-cream-muted: #f6f3f2;
+  --ecotour-border: #e9dfd3;
+  --ecotour-forest: #2d4b37;
+  --ecotour-forest-deep: #163422;
+  --ecotour-terracotta: #c87d56;
+  --ecotour-ink: #1a1a1a;
+  --ecotour-muted: #706f6c;
+  --ecotour-success-bg: #c8ebd0;
+  --ecotour-success-fg: #163422;
+  --background: var(--ecotour-cream);
+  --foreground: var(--ecotour-ink);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-cream: var(--ecotour-cream);
+  --color-cream-soft: var(--ecotour-cream-soft);
+  --color-cream-muted: var(--ecotour-cream-muted);
+  --color-border-warm: var(--ecotour-border);
+  --color-forest: var(--ecotour-forest);
+  --color-forest-deep: var(--ecotour-forest-deep);
+  --color-terracotta: var(--ecotour-terracotta);
+  --color-ink: var(--ecotour-ink);
+  --color-muted: var(--ecotour-muted);
+  --color-success-bg: var(--ecotour-success-bg);
+  --color-success-fg: var(--ecotour-success-fg);
+  --font-sans: var(--font-work-sans);
+  --font-serif: var(--font-source-serif);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-work-sans), system-ui, sans-serif;
+}
+
+a {
+  transition: color 180ms ease, border-color 180ms ease, background-color 180ms ease;
+}
+
+h1,
+h2,
+h3,
+h4,
+.font-serif {
+  font-family: var(--font-source-serif), Georgia, serif;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--ecotour-forest) 20%, white);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ecotour-forest);
+  outline-offset: 2px;
+}
+
+::placeholder {
+  color: color-mix(in srgb, var(--ecotour-muted) 70%, white);
+}
+
+@media print {
+  header,
+  footer {
+    display: none !important;
+  }
+}
