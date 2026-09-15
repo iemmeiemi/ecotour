@@ -15,6 +15,8 @@ export default async function QrCodesPage() {
   if (!session?.accessToken) {
     redirect(routes.login);
   }
+  const accountResponse = await authedApi('/api/v1/me');
+  if (accountResponse.ok && (await accountResponse.json()).role === 'HOST') redirect('/host/qr/codes');
 
   const response = await authedApi("/api/v1/qr-codes");
   const items = response.ok ? ((await response.json()) as QrCodeResponse[]) : [];

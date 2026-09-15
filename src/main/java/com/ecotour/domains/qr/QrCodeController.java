@@ -1,6 +1,7 @@
 package com.ecotour.domains.qr;
 
 import com.ecotour.domains.identity.CurrentUserService;
+import com.ecotour.domains.participation.ParticipationApi;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -76,7 +77,13 @@ public class QrCodeController {
                 request.token(),
                 request.missionId(),
                 request.idempotencyKey(),
-                currentUsers.optional(jwt)
+                currentUsers.optional(jwt),
+                request.bookingId()
         );
+    }
+
+    @PostMapping("/participations/{id}/qr-completion")
+    public ParticipationApi.Response complete(@PathVariable UUID id, @Valid @RequestBody QrApi.CompletionRequest request, @AuthenticationPrincipal Jwt jwt) {
+        return ParticipationApi.Response.from(qrCodes.complete(currentUsers.require(jwt), id, request.verificationId()));
     }
 }

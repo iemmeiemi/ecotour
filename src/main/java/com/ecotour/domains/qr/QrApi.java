@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import java.time.Instant;
 import java.util.List;
@@ -37,9 +38,12 @@ public final class QrApi {
     public record ScanRequest(
             @NotBlank String token,
             UUID missionId,
-            String idempotencyKey
+            @Size(max = 64) String idempotencyKey,
+            UUID bookingId
     ) {
     }
+
+    public record CompletionRequest(@NotNull UUID verificationId) { }
 
     public record MissionSummary(UUID id, String title, String slug) {
         static MissionSummary from(Mission mission) {

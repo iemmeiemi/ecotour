@@ -1,16 +1,14 @@
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { auth } from "@/auth";
-import { Container } from "@/app/pages/layout/container";
-import { PageHeader } from "@/app/pages/layout/page-header";
+import { HostHeading } from '../workspace-components';
 import { Button } from "@/app/pages/components/button";
-import { Input, Select } from "@/app/pages/components/form-controls";
 import { routes } from "@/lib/routes";
-import { createHostQr } from "@/app/qr-codes/actions";
+import { authedApi } from "@/lib/ecotour-api";
+import { hostExperienceOptions, type HostExperienceOption } from "@/lib/host-qr-form";
+import { HostQrForm } from "./host-qr-form";
 
 export const metadata: Metadata = { title: "Generate Experience QR" };
-
-const SEED_EXPERIENCE_ID = "e5555555-5555-4555-8555-555555555555";
 
 type Props = PageProps<"/host/qr">;
 
@@ -20,36 +18,29 @@ export default async function HostQrPage({ searchParams }: Props) {
     redirect(routes.login);
   }
   const query = await searchParams;
+  let experiences: HostExperienceOption[] = [];
+  let error = '';
+  try {
+    const response = await authedApi('/api/v1/me');
+    if (!response.ok) error = response.status === 401 ? 'Your web session is no longer accepted by EcoTour. Sign in again.' : `Unable to verify Host permission (HTTP ${response.status}).`;
+    else {
+      const account = await response.json();
+      if (account.role !== 'HOST' || typeof account.id !== 'string') error = 'A Host account is required to generate experience codes.';
+      else {
+        const catalog = await authedApi('/api/v1/experiences');
+        if (!catalog.ok) error = 'Unable to load your experiences. Please try again.';
+        else experiences = hostExperienceOptions(await catalog.json(), account.id);
+      }
+    }
+  } catch { error = 'Unable to connect to EcoTour. Please try again.'; }
+  const initialExperienceId = typeof query.experienceId === 'string' && experiences.some(item => item.id === query.experienceId) ? query.experienceId : undefined;
 
   return (
-    <Container as="main" className="space-y-10 py-10">
-      <PageHeader
-        eyebrow="Host"
-        title="Generate QR from Experience"
-        description="You do not select a Mission. EcoTour uses the Mission already attached to this Experience."
-      />
-      {query.error ? (
-        <p className="text-sm text-terracotta">Could not generate. Sign in as the Experience host.</p>
-      ) : null}
-      <form action={createHostQr} className="max-w-xl space-y-5">
-        <Input
-          label="Experience ID"
-          name="experienceId"
-          defaultValue={typeof query.experienceId === "string" ? query.experienceId : SEED_EXPERIENCE_ID}
-          required
-        />
-        <Select
-          label="Type"
-          name="type"
-          options={[
-            { value: "LIMITED_USE", label: "Limited use" },
-            { value: "PERMANENT", label: "Permanent" },
-          ]}
-        />
-        <Input label="Scan limit (limited use)" name="scanLimit" type="number" defaultValue="10" />
-        <Input label="Expires at (limited use, optional)" name="expiresAt" type="datetime-local" />
-        <Button type="submit">Generate</Button>
-      </form>
-    </Container>
+    <main className="host-stack">
+      <HostHeading title="Create verification code" />
+      {error ? <div className="space-y-4"><p role="alert" className="text-sm text-terracotta">{error}</p><Button href={routes.hostQr} variant="secondary">Retry</Button><Button href={routes.me} variant="secondary">Account</Button></div>
+        : experiences.length ? <HostQrForm experiences={experiences} initialExperienceId={initialExperienceId} />
+        : <div className="space-y-4"><p>No experiences are assigned to this Host account.</p><Button href={routes.hostQr} variant="secondary">Refresh</Button></div>}
+    </main>
   );
 }

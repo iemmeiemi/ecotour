@@ -1,1 +1,1 @@
-export { AccountScreen as default } from '../features/auth/account-screen';
+export { ProfileScreen as default } from '../features/traveler/profile-screen';

@@ -6,6 +6,11 @@ import com.ecotour.domains.identity.UserRole;
 import com.ecotour.domains.participation.ParticipationStatus;
 import com.ecotour.domains.qr.QrScanResult;
 import com.ecotour.domains.qr.QrService;
+import com.ecotour.domains.catalog.experiences.ExperienceRepository;
+import com.ecotour.domains.catalog.schedules.ScheduleOccurrence;
+import com.ecotour.domains.catalog.schedules.ScheduleOccurrenceRepository;
+import com.ecotour.domains.catalog.schedules.OccurrenceStatus;
+import java.time.Instant;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -32,6 +37,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -62,6 +68,127 @@ class QrIT {
     JdbcTemplate jdbc;
     @Autowired
     QrService qrCodes;
+    @Autowired ExperienceRepository experiences;
+    @Autowired ScheduleOccurrenceRepository occurrences;
+
+    @Test
+    void hostedVerificationRequiresOwnConfirmedBookingAndCompletionIsExplicitAndIdempotent() throws Exception {
+        HostFixture host = hostFixture();
+        String traveler = registerToken("hosted-" + UUID.randomUUID() + "@example.com");
+        String other = registerToken("other-" + UUID.randomUUID() + "@example.com");
+        JsonNode booking = book(host, traveler);
+        JsonNode code = hostCode(host);
+        String token = code.path("publicToken").asText();
+        scanHost(other, token, booking.path("id").asText(), "same-key")
+                .andExpect(jsonPath("$.verificationRecorded").value(false));
+        JsonNode scan = json(scanHost(traveler, token, booking.path("id").asText(), "same-key")
+                .andExpect(jsonPath("$.verificationRecorded").value(true))
+                .andExpect(jsonPath("$.completionChanged").value(false))
+                .andExpect(jsonPath("$.participationStatus").value("STARTED")).andReturn());
+        String id = scan.path("participationId").asText();
+        String body = "{\"verificationId\":\"" + scan.path("verificationId").asText() + "\"}";
+        mockMvc.perform(post("/api/v1/participations/" + id + "/qr-completion").header("Authorization", "Bearer " + other).contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isForbidden());
+        for (int i = 0; i < 2; i++) mockMvc.perform(post("/api/v1/participations/" + id + "/qr-completion").header("Authorization", "Bearer " + traveler).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("COMPLETED"));
+        scanHost(traveler, token, booking.path("id").asText(), "new-attempt")
+                .andExpect(jsonPath("$.verificationRecorded").value(true)).andExpect(jsonPath("$.participationStatus").value("COMPLETED"));
+        assertThat(jdbc.queryForObject("select scan_count from qr_codes where id = ?", Integer.class, UUID.fromString(code.path("id").asText()))).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from mission_verifications where participation_id = ?", Integer.class, UUID.fromString(id))).isEqualTo(1);
+        mockMvc.perform(get("/api/v1/bookings/" + booking.path("id").asText()).header("Authorization", "Bearer " + other)).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/participations/" + id).header("Authorization", "Bearer " + other)).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/verifications/" + scan.path("verificationId").asText()).header("Authorization", "Bearer " + other)).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void hostedCodeRejectsSelfGuidedCancelledAndOtherExperienceBookings() throws Exception {
+        HostFixture host = hostFixture();
+        HostFixture otherHost = hostFixture();
+        String traveler = registerToken("hosted-reject-" + UUID.randomUUID() + "@example.com");
+        mockMvc.perform(post("/api/v1/participations").header("Authorization", "Bearer " + traveler).contentType(MediaType.APPLICATION_JSON).content("{\"missionId\":\"" + MISSION_ID + "\"}")).andExpect(status().isCreated());
+        JsonNode code = hostCode(host);
+        String token = code.path("publicToken").asText();
+        scanHost(traveler, token, null, "self-guided").andExpect(jsonPath("$.verificationRecorded").value(false));
+        JsonNode wrong = book(otherHost, traveler);
+        scanHost(traveler, token, wrong.path("id").asText(), "wrong-experience").andExpect(jsonPath("$.verificationRecorded").value(false));
+        JsonNode cancelled = book(host, traveler);
+        jdbc.update("update bookings set status = 'CANCELLED' where id = ?", UUID.fromString(cancelled.path("id").asText()));
+        scanHost(traveler, token, cancelled.path("id").asText(), "cancelled").andExpect(jsonPath("$.verificationRecorded").value(false));
+        assertThat(jdbc.queryForObject("select scan_count from qr_codes where id = ?", Integer.class, UUID.fromString(code.path("id").asText()))).isZero();
+    }
+
+    @Test
+    void revocationBetweenScanAndContinueDoesNotCompleteMission() throws Exception {
+        HostFixture host = hostFixture();
+        String traveler = registerToken("revoke-" + UUID.randomUUID() + "@example.com");
+        JsonNode booking = book(host, traveler); JsonNode code = hostCode(host);
+        JsonNode scan = json(scanHost(traveler, code.path("publicToken").asText(), booking.path("id").asText(), "first").andReturn());
+        jdbc.update("update qr_codes set status = 'INACTIVE' where id = ?", UUID.fromString(code.path("id").asText()));
+        mockMvc.perform(post("/api/v1/participations/" + scan.path("participationId").asText() + "/qr-completion").header("Authorization", "Bearer " + traveler).contentType(MediaType.APPLICATION_JSON).content("{\"verificationId\":\"" + scan.path("verificationId").asText() + "\"}"))
+                .andExpect(status().isConflict());
+        mockMvc.perform(post("/api/v1/participations/" + scan.path("participationId").asText() + "/complete").header("Authorization", "Bearer " + traveler).contentType(MediaType.APPLICATION_JSON).content("{\"verificationType\":\"QR_CODE\",\"evidenceRef\":\"invented\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void hostWorkspaceIsRoleAndOwnershipScoped() throws Exception {
+        HostFixture host = hostFixture(); HostFixture other = hostFixture();
+        String traveler = registerToken("workspace-" + UUID.randomUUID() + "@example.com");
+        JsonNode booking = book(host, traveler);
+        JsonNode workspace = json(mockMvc.perform(get("/api/v1/host/workspace").header("Authorization", "Bearer " + host.token())).andExpect(status().isOk()).andReturn());
+        assertThat(workspace.path("experiences")).hasSize(1);
+        assertThat(workspace.path("bookings").get(0).path("booking").path("id").asText()).isEqualTo(booking.path("id").asText());
+        mockMvc.perform(get("/api/v1/host/workspace").header("Authorization", "Bearer " + traveler)).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/host/workspace").header("Authorization", "Bearer " + other.token())).andExpect(jsonPath("$.bookings.length()").value(0));
+    }
+
+    @Test
+    void directMutationsRequireAdminEvenForBookingOwnerAndExperienceHost() throws Exception {
+        HostFixture host = hostFixture();
+        String traveler = registerToken("mutation-" + UUID.randomUUID() + "@example.com");
+        JsonNode booking = book(host, traveler);
+        JsonNode code = hostCode(host);
+        JsonNode scan = json(scanHost(traveler, code.path("publicToken").asText(), booking.path("id").asText(), "mutation-scan").andReturn());
+        for (String actor : java.util.List.of(traveler, host.token())) {
+            mockMvc.perform(patch("/api/v1/bookings/" + booking.path("id").asText()).header("Authorization", "Bearer " + actor).contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"COMPLETED\"}"))
+                    .andExpect(status().isForbidden());
+            for (String path : java.util.List.of("bookings/" + booking.path("id").asText(), "participations/" + scan.path("participationId").asText(), "verifications/" + scan.path("verificationId").asText())) {
+                mockMvc.perform(delete("/api/v1/" + path).header("Authorization", "Bearer " + actor)).andExpect(status().isForbidden());
+            }
+        }
+        mockMvc.perform(patch("/api/v1/bookings/" + booking.path("id").asText()).header("Authorization", "Bearer " + adminToken()).contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"CANCELLED\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/participations/" + scan.path("participationId").asText() + "/qr-completion").header("Authorization", "Bearer " + traveler).contentType(MediaType.APPLICATION_JSON).content("{\"verificationId\":\"" + scan.path("verificationId").asText() + "\"}"))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void expiredCodeBetweenScanAndContinueDoesNotComplete() throws Exception {
+        HostFixture host = hostFixture();
+        String traveler = registerToken("expiry-" + UUID.randomUUID() + "@example.com");
+        JsonNode booking = book(host, traveler); JsonNode code = hostCode(host);
+        JsonNode scan = json(scanHost(traveler, code.path("publicToken").asText(), booking.path("id").asText(), "expiry-scan").andReturn());
+        jdbc.update("update qr_codes set expires_at = ? where id = ?", java.sql.Timestamp.from(Instant.now().minusSeconds(60)), UUID.fromString(code.path("id").asText()));
+        mockMvc.perform(post("/api/v1/participations/" + scan.path("participationId").asText() + "/qr-completion").header("Authorization", "Bearer " + traveler).contentType(MediaType.APPLICATION_JSON).content("{\"verificationId\":\"" + scan.path("verificationId").asText() + "\"}"))
+                .andExpect(status().isConflict());
+        mockMvc.perform(get("/api/v1/participations/" + scan.path("participationId").asText()).header("Authorization", "Bearer " + traveler)).andExpect(jsonPath("$.status").value("STARTED"));
+    }
+
+    private JsonNode book(HostFixture host, String traveler) throws Exception {
+        var occurrence = occurrences.save(new ScheduleOccurrence(experiences.getReferenceById(UUID.fromString(host.experienceId())), null, Instant.now().plusSeconds(3600), Instant.now().plusSeconds(7200), 6, OccurrenceStatus.AVAILABLE));
+        return json(mockMvc.perform(post("/api/v1/schedule-occurrences/" + occurrence.getId() + "/bookings").header("Authorization", "Bearer " + traveler).contentType(MediaType.APPLICATION_JSON).content("{\"quantity\":2}"))
+                .andExpect(status().isCreated()).andReturn());
+    }
+
+    private JsonNode hostCode(HostFixture host) throws Exception {
+        return json(mockMvc.perform(post("/api/v1/experiences/" + host.experienceId() + "/qr-codes").header("Authorization", "Bearer " + host.token()).contentType(MediaType.APPLICATION_JSON).content("{\"type\":\"LIMITED_USE\",\"scanLimit\":2}"))
+                .andExpect(status().isCreated()).andReturn());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions scanHost(String traveler, String token, String bookingId, String key) throws Exception {
+        var body = new java.util.HashMap<String, String>(); body.put("token", token); body.put("idempotencyKey", key);
+        if (bookingId != null) body.put("bookingId", bookingId);
+        return mockMvc.perform(post("/api/v1/qr-codes/scans").header("Authorization", "Bearer " + traveler).contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(body))).andExpect(status().isOk());
+    }
 
     @Test
     void adminCanGenerateMultiMissionLimitedUseQr() throws Exception {

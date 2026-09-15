@@ -1,6 +1,18 @@
 import type { ExpoConfig } from 'expo/config';
+import { withAppBuildGradle, type ConfigPlugin } from 'expo/config-plugins';
 
-// Local identifiers only: confirm ownership before configuring signing/OAuth.
+const withWindowsCxxStagingEnv: ConfigPlugin = (expoConfig) =>
+  withAppBuildGradle(expoConfig, (config) => {
+    config.modResults.contents = config.modResults.contents.replace(
+      'buildStagingDirectory file("$buildDir/mobile-cxx")',
+      'buildStagingDirectory file(System.getenv("ECOTOUR_ANDROID_CXX_DIR") ?: "$buildDir/mobile-cxx")',
+    );
+    return config;
+  });
+
+// Android development package is registered in the existing Google Cloud project.
+// Android Google Sign-In uses autolinking; the non-Firebase config plugin is iOS-only.
+// Enable that plugin when an iOS OAuth client and its URL scheme are configured.
 const development = process.env.APP_VARIANT !== 'production';
 const config: ExpoConfig = {
   name: 'EcoTour Alpha',
@@ -30,4 +42,4 @@ const config: ExpoConfig = {
     ['expo-build-properties', { android: { usesCleartextTraffic: development } }],
   ],
 };
-export default config;
+export default withWindowsCxxStagingEnv(config);

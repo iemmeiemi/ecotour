@@ -1,1 +1,1 @@
-export { MissionListScreen as default } from '../features/catalog/screens';
+export { JournalScreen as default } from '../features/traveler/journal-screen';

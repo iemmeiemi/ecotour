@@ -35,7 +35,7 @@ public final class ParticipationApi {
             Instant createdAt,
             Instant updatedAt
     ) {
-        static Response from(MissionParticipation participation) {
+        public static Response from(MissionParticipation participation) {
             return new Response(
                     participation.getId(),
                     participation.getUser().getId(),

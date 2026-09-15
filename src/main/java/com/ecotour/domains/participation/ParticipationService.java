@@ -2,6 +2,9 @@ package com.ecotour.domains.participation;
 
 import com.ecotour.domains.booking.Booking;
 import com.ecotour.domains.booking.BookingRepository;
+import com.ecotour.domains.booking.BookingStatus;
+import com.ecotour.domains.identity.UserRole;
+import com.ecotour.shared.api.ForbiddenException;
 import com.ecotour.domains.catalog.missions.Mission;
 import com.ecotour.domains.catalog.missions.MissionRepository;
 import com.ecotour.domains.identity.User;
@@ -45,6 +48,18 @@ public class ParticipationService {
     }
 
     @Transactional(readOnly = true)
+    public List<MissionParticipation> listFor(User actor) {
+        return actor.getRole() == UserRole.ADMIN ? participations.findAll() : participations.findByUser_IdOrderByCreatedAtDesc(actor.getId());
+    }
+
+    @Transactional(readOnly = true)
+    public MissionParticipation getFor(User actor, UUID id) {
+        MissionParticipation participation = get(id);
+        if (actor.getRole() != UserRole.ADMIN && !participation.getUser().getId().equals(actor.getId())) throw new ForbiddenException("Participation belongs to another account");
+        return participation;
+    }
+
+    @Transactional(readOnly = true)
     public MissionParticipation get(UUID id) {
         return participations.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Participation"));
@@ -57,7 +72,7 @@ public class ParticipationService {
         if (bookingId == null) {
             return startSelfGuided(user, mission);
         }
-        Booking booking = bookings.findById(bookingId)
+        Booking booking = bookings.lockById(bookingId)
                 .orElseThrow(() -> new ResourceNotFoundException("Booking"));
         return startHosted(user, mission, booking);
     }
@@ -69,11 +84,14 @@ public class ParticipationService {
 
     @Transactional
     public MissionParticipation startHosted(User user, Mission mission, Booking booking) {
+        if (!booking.getUser().getId().equals(user.getId())) throw new ForbiddenException("Booking belongs to another account");
+        if (booking.getStatus() != BookingStatus.CONFIRMED) throw new ResourceConflictException("A confirmed booking is required");
         UUID bookedMissionId = booking.getOccurrence().getExperience().getMission().getId();
         if (!mission.getId().equals(bookedMissionId)) {
             throw new BookingMissionMismatchException();
         }
-        return participations.save(MissionParticipation.hosted(user, mission, booking));
+        return participations.findFirstByBooking_IdOrderByCreatedAtDesc(booking.getId())
+                .orElseGet(() -> participations.save(MissionParticipation.hosted(user, mission, booking)));
     }
 
     @Transactional
@@ -83,6 +101,7 @@ public class ParticipationService {
             User verifiedBy,
             String evidenceRef
     ) {
+        if (verifiedBy.getRole() != UserRole.ADMIN) throw new ForbiddenException("Use a recorded QR verification to complete your Mission");
         MissionParticipation participation = get(participationId);
         if (participation.getStatus() == ParticipationStatus.COMPLETED) {
             throw new ResourceConflictException("Participation is already completed");

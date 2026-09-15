@@ -30,6 +30,7 @@ export default async function QrDetailPage({ params, searchParams }: Props) {
     redirect(routes.qrCodes);
   }
   const qr = (await response.json()) as QrCodeResponse;
+  if (qr.source === 'HOST') redirect(`/host/qr/codes/${encodeURIComponent(id)}`);
 
   return (
     <Container as="main" className="space-y-10 py-10">

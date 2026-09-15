@@ -1,5 +1,10 @@
 # ECOTOUR ALPHA — mobile Android / iOS
 
+Current screen/API status and Google Maps setup: [2026-09-15 screen batch](SCREEN-BATCH-2026-09-15.md).
+Checkout, confirmation, sample Host credential and supplied Google Maps embed:
+[2026-09-16 screen batch](SCREEN-BATCH-2026-09-16.md).
+The older baseline inventory below is historical where it conflicts with that report.
+
 Ứng dụng React Native độc lập trong `mobile/`; không phụ thuộc runtime/component Next.js. Expo SDK 57, React 19.2.3, React Native 0.86.3 và TypeScript strict. Dùng development build, không dùng Expo Go làm môi trường bàn giao.
 
 ## Cài đặt và chạy
@@ -97,11 +102,13 @@ TanStack Query là nơi duy nhất giữ dữ liệu server. Context chỉ chứ
 
 Expo Router native stack giữ back Android/iOS; chưa chọn bottom tabs. Protected routes loại phần tài khoản/scanner khỏi lịch sử khi mất phiên. Foreground revalidation không reset navigation nếu phiên vẫn hợp lệ. Form có keyboard avoidance, scrolling, font scaling, accessibility label và vùng bấm tối thiểu 48. Catalog dùng FlatList, pull-to-refresh, loading/empty/error/retry và thời điểm dữ liệu được tải. Cache được ghi rõ khi stale hoặc đang cập nhật; mất mạng không đổi thành dữ liệu demo. Queries đọc chỉ retry giới hạn với network/timeout/server; mọi mutation đều không retry tự động và không bị xếp chờ offline.
 
-### Google login — chưa kích hoạt
+### Google login — Android
 
-Backend đã có `POST /api/v1/auth/google` nhận `{idToken}`; backend kiểm tra audience bằng `GOOGLE_CLIENT_ID`. Chọn hướng tích hợp native `@react-native-google-signin/google-signin` theo hướng dẫn Expo, dùng development build. Chưa cài/bật luồng native này vì chưa có cấu hình OAuth Android/iOS và signing được xác nhận; UI ghi chưa khả dụng, không giả đăng nhập thành công.
+Android dùng `@react-native-google-signin/google-signin` trong development build. Đặt `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` trong `.env.local` bằng Web Client ID đang dùng trên website, trùng `GOOGLE_CLIENT_ID` của backend. Trong cùng Google Cloud project, tạo Android OAuth client với package `com.ecotour.alpha.dev` và SHA-1 của chứng thư ký APK. Không cần đưa Android Client ID vào JavaScript. Khi đổi chứng thư ký (release/EAS/Play), đăng ký thêm SHA-1 tương ứng.
 
-Để triển khai tiếp cần Android OAuth client theo package + SHA-1/SHA-256 của chứng thư dev/release, iOS client theo bundle ID và URL scheme, Web/server client ID trùng audience backend. Không đưa Web client secret vào mobile. Cần đánh giá Credential Manager/native library thay thế trước khi chốt production vì legacy Google Sign-In Android đang deprecated. Không lấy file OAuth bí mật của web để cấu hình mobile.
+App mở bộ chọn tài khoản Google, gửi `{idToken}` đến `POST /api/v1/auth/google`, xác minh JWT EcoTour qua `/me`, rồi mới lưu JWT EcoTour vào SecureStore. Không lưu Google ID token hoặc client secret. Hủy bộ chọn không báo đăng nhập thành công; các lần bấm trùng bị chặn; kết quả trả về sau logout không khôi phục phiên. Mỗi lần đăng nhập Google cho phép chọn lại tài khoản, không dùng đăng nhập Google ngầm.
+
+Android không dùng Firebase nên thư viện được autolink; config plugin không-Firebase của thư viện chỉ cấu hình URL scheme cho iOS. iOS vẫn chưa bật Google login vì chưa có iOS OAuth client và URL scheme. Sau khi thêm thư viện native cần build/cài lại APK. Thư viện đang dùng API Google Sign-In Android cũ còn hoạt động nhưng đã deprecated; cần đánh giá chuyển sang Credential Manager trước production.
 
 ### Scanner
 

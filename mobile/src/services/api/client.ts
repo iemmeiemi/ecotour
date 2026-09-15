@@ -1,6 +1,6 @@
 import { ApiError, httpError } from './errors';
 
-type Options = { method?: 'GET' | 'POST'; body?: unknown; token?: string; signal?: AbortSignal };
+type Options = { method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'; body?: unknown; token?: string; signal?: AbortSignal };
 type Dependencies = { baseUrl: () => string; fetcher?: (input: string, init?: RequestInit) => Promise<Response>; timeoutMs?: number; onUnauthorized?: (token: string) => void };
 export class ApiClient {
   constructor(private readonly dependencies: Dependencies) {}

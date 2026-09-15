@@ -1,6 +1,8 @@
 package com.ecotour.domains.booking;
 
 import com.ecotour.domains.identity.CurrentUserService;
+import com.ecotour.domains.identity.UserRole;
+import com.ecotour.shared.api.ForbiddenException;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -47,26 +49,33 @@ public class BookingController {
     }
 
     @GetMapping("/bookings")
-    public List<BookingApi.Response> list() {
-        return bookings.list().stream().map(BookingApi.Response::from).toList();
+    public List<BookingApi.Response> list(@AuthenticationPrincipal Jwt jwt) {
+        return bookings.listFor(currentUsers.require(jwt)).stream().map(BookingApi.Response::from).toList();
     }
 
     @GetMapping("/bookings/{id}")
-    public BookingApi.Response get(@PathVariable UUID id) {
-        return BookingApi.Response.from(bookings.get(id));
+    public BookingApi.Response get(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
+        return BookingApi.Response.from(bookings.getFor(currentUsers.require(jwt), id));
     }
 
     @PatchMapping("/bookings/{id}")
     public BookingApi.Response changeStatus(
             @PathVariable UUID id,
-            @Valid @RequestBody BookingApi.StatusRequest request
+            @Valid @RequestBody BookingApi.StatusRequest request,
+            @AuthenticationPrincipal Jwt jwt
     ) {
+        requireAdmin(jwt);
         return BookingApi.Response.from(bookings.changeStatus(id, request.status()));
     }
 
     @DeleteMapping("/bookings/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void delete(@PathVariable UUID id) {
+    public void delete(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
+        requireAdmin(jwt);
         bookings.delete(id);
+    }
+
+    private void requireAdmin(Jwt jwt) {
+        if (currentUsers.require(jwt).getRole() != UserRole.ADMIN) throw new ForbiddenException("Only an administrator may modify booking records directly");
     }
 }

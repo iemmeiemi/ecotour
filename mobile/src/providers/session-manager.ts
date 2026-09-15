@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
-import type { EcoTourApi } from '../services/api/ecotour';
+import type { EcoTourApi, RegistrationInput } from '../services/api/ecotour';
+import type { AuthDto } from '../services/api/dto';
 import { ApiError, errorMessage } from '../services/api/errors';
 import type { CredentialStorage } from '../storage/credentials';
 
@@ -47,8 +48,23 @@ export class SessionManager {
     }
   }
   async login(email: string, password: string) {
+    return this.authenticate(() => this.api.login(email, password));
+  }
+  async register(input: RegistrationInput) {
+    return this.authenticate(() => this.api.register(input));
+  }
+  async loginWithGoogle(getIdToken: () => Promise<string | null>) {
+    // Start the generation before opening native UI so logout invalidates a pending sign-in.
+    return this.authenticate(async () => {
+      const generation = this.generation;
+      const idToken = await getIdToken();
+      return idToken && generation === this.generation ? this.api.loginWithGoogle(idToken) : null;
+    });
+  }
+  private async authenticate(request: () => Promise<AuthDto | null>) {
     const generation = ++this.generation;
-    const result = await this.api.login(email, password);
+    const result = await request();
+    if (!result || generation !== this.generation) return false;
     const user = await this.api.me(result.accessToken);
     if (generation !== this.generation) return false;
     await this.storage.write(result.accessToken);

@@ -47,7 +47,7 @@ ecotour:
     jwt:
       issuer: ecotour
       secret: ${ECOTOUR_JWT_SECRET:local-dev-only-hmac-secret-key-32b}
-      ttl: 8h
+      ttl: 7d
     google:
       client-id: ${GOOGLE_CLIENT_ID:780628961951-j99iu59lg4j8jvgkng81mci4kvjcn798.apps.googleusercontent.com}
     cors:

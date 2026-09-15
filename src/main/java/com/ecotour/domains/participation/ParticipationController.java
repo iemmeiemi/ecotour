@@ -1,6 +1,8 @@
 package com.ecotour.domains.participation;
 
 import com.ecotour.domains.identity.CurrentUserService;
+import com.ecotour.domains.identity.UserRole;
+import com.ecotour.shared.api.ForbiddenException;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -30,13 +32,13 @@ public class ParticipationController {
     }
 
     @GetMapping("/participations")
-    public List<ParticipationApi.Response> list() {
-        return participations.list().stream().map(ParticipationApi.Response::from).toList();
+    public List<ParticipationApi.Response> list(@AuthenticationPrincipal Jwt jwt) {
+        return participations.listFor(currentUsers.require(jwt)).stream().map(ParticipationApi.Response::from).toList();
     }
 
     @GetMapping("/participations/{id}")
-    public ParticipationApi.Response get(@PathVariable UUID id) {
-        return ParticipationApi.Response.from(participations.get(id));
+    public ParticipationApi.Response get(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
+        return ParticipationApi.Response.from(participations.getFor(currentUsers.require(jwt), id));
     }
 
     @PostMapping("/participations")
@@ -54,7 +56,8 @@ public class ParticipationController {
 
     @DeleteMapping("/participations/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void delete(@PathVariable UUID id) {
+    public void delete(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
+        requireAdmin(jwt);
         participations.delete(id);
     }
 
@@ -73,20 +76,28 @@ public class ParticipationController {
     }
 
     @GetMapping("/participations/{id}/verifications")
-    public List<ParticipationApi.VerificationResponse> listVerifications(@PathVariable UUID id) {
+    public List<ParticipationApi.VerificationResponse> listVerifications(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
+        participations.getFor(currentUsers.require(jwt), id);
         return participations.listVerifications(id).stream()
                 .map(ParticipationApi.VerificationResponse::from)
                 .toList();
     }
 
     @GetMapping("/verifications/{id}")
-    public ParticipationApi.VerificationResponse getVerification(@PathVariable UUID id) {
-        return ParticipationApi.VerificationResponse.from(participations.getVerification(id));
+    public ParticipationApi.VerificationResponse getVerification(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
+        var verification = participations.getVerification(id);
+        participations.getFor(currentUsers.require(jwt), verification.getParticipation().getId());
+        return ParticipationApi.VerificationResponse.from(verification);
     }
 
     @DeleteMapping("/verifications/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteVerification(@PathVariable UUID id) {
+    public void deleteVerification(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
+        requireAdmin(jwt);
         participations.deleteVerification(id);
+    }
+
+    private void requireAdmin(Jwt jwt) {
+        if (currentUsers.require(jwt).getRole() != UserRole.ADMIN) throw new ForbiddenException("Only an administrator may delete verification records");
     }
 }

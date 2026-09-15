@@ -7,6 +7,10 @@ import com.ecotour.domains.catalog.missions.MissionRepository;
 import com.ecotour.config.QrProperties;
 import com.ecotour.domains.identity.User;
 import com.ecotour.domains.identity.UserRole;
+import com.ecotour.domains.booking.Booking;
+import com.ecotour.domains.booking.BookingRepository;
+import com.ecotour.domains.booking.BookingStatus;
+import com.ecotour.shared.api.ResourceConflictException;
 import com.ecotour.domains.participation.MissionParticipation;
 import com.ecotour.domains.participation.MissionParticipationRepository;
 import com.ecotour.domains.participation.MissionVerification;
@@ -16,6 +20,7 @@ import com.ecotour.domains.participation.VerificationStatus;
 import com.ecotour.domains.participation.VerificationType;
 import com.ecotour.shared.api.ResourceNotFoundException;
 import org.hibernate.Hibernate;
+import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.Objects;
 
 @Service
 public class QrService {
@@ -39,6 +45,8 @@ public class QrService {
     private final MissionParticipationRepository participations;
     private final MissionVerificationRepository verifications;
     private final QrProperties properties;
+    private final BookingRepository bookings;
+    private final EntityManager entityManager;
 
     public QrService(
             QrCodeRepository codes,
@@ -48,7 +56,9 @@ public class QrService {
             ExperienceRepository experiences,
             MissionParticipationRepository participations,
             MissionVerificationRepository verifications,
-            QrProperties properties
+            QrProperties properties,
+            BookingRepository bookings,
+            EntityManager entityManager
     ) {
         this.codes = codes;
         this.links = links;
@@ -58,6 +68,8 @@ public class QrService {
         this.participations = participations;
         this.verifications = verifications;
         this.properties = properties;
+        this.bookings = bookings;
+        this.entityManager = entityManager;
     }
 
     @Transactional
@@ -119,6 +131,11 @@ public class QrService {
 
     @Transactional
     public QrApi.ScanResponse scan(String rawToken, UUID requestedMissionId, String idempotencyKey, User actor) {
+        return scan(rawToken, requestedMissionId, idempotencyKey, actor, null);
+    }
+
+    @Transactional
+    public QrApi.ScanResponse scan(String rawToken, UUID requestedMissionId, String idempotencyKey, User actor, UUID bookingId) {
         String token = extractToken(rawToken);
         if (token == null) {
             return QrApi.ScanResponse.invalid();
@@ -132,6 +149,7 @@ public class QrService {
 
         String key = blankToNull(idempotencyKey);
         if (key != null) {
+            key = UUID.nameUUIDFromBytes(((actor == null ? "guest" : actor.getId()) + ":" + requestedMissionId + ":" + bookingId + ":" + key).getBytes(StandardCharsets.UTF_8)).toString();
             Optional<QrScan> prior = scans.findByQrCode_IdAndIdempotencyKey(qr.getId(), key);
             if (prior.isPresent()) {
                 return toScanResponse(prior.get(), linked);
@@ -149,7 +167,12 @@ public class QrService {
             return persistScan(qr, actor, null, null, null, QrScanResult.MISSION_MISMATCH, key, linked);
         }
 
-        ParticipationMatch match = resolveParticipation(actor, linked, requestedMissionId);
+        ParticipationMatch match = qr.getSource() == QrSource.HOST
+                ? resolveHostedParticipation(actor, qr, bookingId)
+                : resolveParticipation(actor, linked, requestedMissionId);
+        if (qr.getSource() == QrSource.HOST && match.participation() == null) {
+            return persistScan(qr, actor, null, null, null, QrScanResult.PENDING_ADDITIONAL_VERIFICATION, key, linked);
+        }
         if (match.participation() != null) {
             Optional<MissionVerification> existing = verifications
                     .findByParticipation_IdAndVerificationTypeAndEvidenceRef(
@@ -168,6 +191,9 @@ public class QrService {
                         key,
                         linked
                 );
+            }
+            if (match.participation().getStatus() == ParticipationStatus.COMPLETED) {
+                return persistScan(qr, actor, null, null, null, QrScanResult.PENDING_ADDITIONAL_VERIFICATION, key, linked);
             }
         }
 
@@ -213,6 +239,49 @@ public class QrService {
         }
 
         return persistScan(qr, actor, participation, verifiedMission, verification, result, key, linked);
+    }
+
+    private ParticipationMatch resolveHostedParticipation(User actor, QrCode qr, UUID bookingId) {
+        if (actor == null || actor.getRole() != UserRole.TRAVELER || qr.getExperience() == null
+                || !qr.getCreatedBy().getId().equals(qr.getExperience().getHost().getId())) return ParticipationMatch.none();
+        var candidates = participations.findByUser_IdAndMissionIdOrderByCreatedAtDesc(actor.getId(), qr.getExperience().getMission().getId());
+        for (MissionParticipation candidate : candidates) {
+            Booking booking = candidate.getBooking();
+            if (booking == null || (bookingId != null && !bookingId.equals(booking.getId()))) continue;
+            if (!booking.getUser().getId().equals(actor.getId()) || !booking.getOccurrence().getExperience().getId().equals(qr.getExperience().getId())) continue;
+            Booking fresh = bookings.lockById(booking.getId()).orElseThrow(() -> new ResourceNotFoundException("Booking"));
+            entityManager.refresh(fresh);
+            if (fresh.getStatus() != BookingStatus.CONFIRMED) continue;
+            MissionParticipation locked = participations.lockById(candidate.getId()).orElseThrow();
+            entityManager.refresh(locked);
+            return new ParticipationMatch(locked, false);
+        }
+        return ParticipationMatch.none();
+    }
+
+    @Transactional
+    public MissionParticipation complete(User actor, UUID participationId, UUID verificationId) {
+        MissionVerification evidence = verifications.findById(verificationId).orElseThrow(() -> new ResourceNotFoundException("Verification"));
+        MissionParticipation original = evidence.getParticipation();
+        if (actor.getRole() != UserRole.TRAVELER || !original.getId().equals(participationId) || !original.getUser().getId().equals(actor.getId())
+                || evidence.getVerificationType() != VerificationType.QR_CODE || evidence.getStatus() != VerificationStatus.VERIFIED) {
+            throw new QrForbiddenException("A recorded QR verification for your participation is required");
+        }
+        QrCode qr = codes.lockByPublicToken(evidence.getEvidenceRef()).orElseThrow(() -> new ResourceNotFoundException("QR code"));
+        if (qr.getSource() != QrSource.HOST || original.getBooking() == null || qr.getExperience() == null) throw new QrForbiddenException("A hosted booking verification is required");
+        Booking booking = bookings.lockById(original.getBooking().getId()).orElseThrow(() -> new ResourceNotFoundException("Booking"));
+        MissionParticipation participation = participations.lockById(participationId).orElseThrow();
+        // Evidence loading may have cached these entities before another request acquired the lock.
+        entityManager.refresh(booking);
+        entityManager.refresh(participation);
+        if (!booking.getUser().getId().equals(actor.getId()) || !Objects.equals(booking.getOccurrence().getExperience().getId(), qr.getExperience().getId())) throw new QrForbiddenException("Booking does not match this experience");
+        if (participation.getStatus() == ParticipationStatus.COMPLETED) return participation;
+        if (booking.getStatus() != BookingStatus.CONFIRMED || qr.getStatus() != QrStatus.ACTIVE || qr.expired(Instant.now())
+                || !qr.getCreatedBy().getId().equals(qr.getExperience().getHost().getId())) {
+            throw new ResourceConflictException("Booking or verification code is no longer valid. Ask your host for assistance.");
+        }
+        participation.markCompleted(Instant.now());
+        return participations.save(participation);
     }
 
     @Transactional(readOnly = true)

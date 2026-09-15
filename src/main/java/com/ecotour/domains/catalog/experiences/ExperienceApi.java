@@ -41,7 +41,7 @@ public final class ExperienceApi {
             Instant createdAt,
             Instant updatedAt
     ) {
-        static Response from(Experience experience) {
+        public static Response from(Experience experience) {
             return new Response(
                     experience.getId(),
                     experience.getMission().getId(),

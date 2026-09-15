@@ -2,6 +2,10 @@ package com.ecotour;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ecotour.domains.identity.User;
+import com.ecotour.domains.identity.UserRepository;
+import com.ecotour.domains.identity.UserRole;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -48,6 +52,9 @@ class DomainCrudIT {
 
     @Autowired
     ObjectMapper objectMapper;
+
+    @Autowired UserRepository users;
+    @Autowired PasswordEncoder passwordEncoder;
 
     @Test
     void publicCatalogReadsPublishedSeed() throws Exception {
@@ -359,6 +366,7 @@ class DomainCrudIT {
     @Test
     void participationCompleteAndImpactCrud() throws Exception {
         String token = registerToken("part-" + UUID.randomUUID() + "@example.com");
+        String admin = adminToken();
         JsonNode booking = json(mockMvc.perform(post("/api/v1/schedule-occurrences/" + OCCURRENCE_ID + "/bookings")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -390,7 +398,7 @@ class DomainCrudIT {
                 .andExpect(jsonPath("$.participationType").value("SELF_GUIDED"));
 
         JsonNode verification = json(mockMvc.perform(post("/api/v1/participations/" + participationId + "/complete")
-                        .header("Authorization", "Bearer " + token)
+                        .header("Authorization", "Bearer " + admin)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 { "verificationType": "EVIDENCE", "evidenceRef": "photo-1" }
@@ -437,27 +445,35 @@ class DomainCrudIT {
                 .andExpect(jsonPath("$.value").value(3.0));
 
         mockMvc.perform(delete("/api/v1/participations/" + participationId)
-                        .header("Authorization", "Bearer " + token))
+                        .header("Authorization", "Bearer " + admin))
                 .andExpect(status().isConflict());
 
         mockMvc.perform(delete("/api/v1/impacts/" + impactId)
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isNoContent());
         mockMvc.perform(delete("/api/v1/verifications/" + verification.path("id").asText())
-                        .header("Authorization", "Bearer " + token))
+                        .header("Authorization", "Bearer " + admin))
                 .andExpect(status().isNoContent());
         mockMvc.perform(delete("/api/v1/participations/" + participationId)
-                        .header("Authorization", "Bearer " + token))
+                        .header("Authorization", "Bearer " + admin))
                 .andExpect(status().isNoContent());
 
         mockMvc.perform(patch("/api/v1/bookings/" + bookingId)
-                        .header("Authorization", "Bearer " + token)
+                        .header("Authorization", "Bearer " + admin)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 { "status": "CANCELLED" }
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
+    }
+
+    private String adminToken() throws Exception {
+        String email = "crud-admin-" + UUID.randomUUID() + "@example.com";
+        users.save(new User(email, passwordEncoder.encode("password1"), "Test Admin", UserRole.ADMIN));
+        return json(mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(java.util.Map.of("email", email, "password", "password1"))))
+                .andExpect(status().isOk()).andReturn()).path("accessToken").asText();
     }
 
     private String registerToken(String email) throws Exception {

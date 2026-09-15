@@ -13,7 +13,17 @@ const labels: Record<ScanResult, string> = {
   SCAN_LIMIT_REACHED: 'Mã đã hết lượt quét', INACTIVE: 'Mã QR đã bị tắt',
   MISSION_MISMATCH: 'Mã không khớp Mission', PENDING_ADDITIONAL_VERIFICATION: 'Cần xác minh bổ sung',
 };
-export function scanSummary(dto: ScanDto) {
+const englishLabels: Record<ScanResult, string> = {
+  SUCCESS: 'QR code accepted', INVALID: 'Invalid QR code', EXPIRED: 'QR code expired',
+  SCAN_LIMIT_REACHED: 'Scan limit reached', INACTIVE: 'QR code revoked',
+  MISSION_MISMATCH: 'Code does not match this Mission', PENDING_ADDITIONAL_VERIFICATION: 'Confirmed booking required',
+};
+export function scanSummary(dto: ScanDto, language: 'en' | 'vi' = 'en') {
+  if (language === 'en') return {
+    title: englishLabels[dto.result],
+    verification: dto.verificationRecorded ? 'Verification has been recorded.' : 'No verification has been recorded.',
+    completion: dto.completionChanged ? `Participation status: ${dto.participationStatus ?? 'unavailable'}.` : 'Scanning alone does not complete the Mission.',
+  };
   return {
     title: labels[dto.result],
     verification: dto.verificationRecorded ? 'Backend đã ghi nhận bằng chứng xác minh.' : 'Chưa ghi nhận bằng chứng xác minh.',

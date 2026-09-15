@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { Source_Serif_4, Work_Sans } from "next/font/google";
-import { SiteFooter } from "@/app/pages/navigation/site-footer";
-import { Header } from "@/app/pages/navigation/header";
+import { SiteChrome } from "@/app/pages/navigation/site-chrome";
 import "./globals.css";
 
 const workSans = Work_Sans({
@@ -34,10 +33,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
       className={`${workSans.variable} ${sourceSerif.variable} notranslate h-full antialiased`}
     >
-      <body className="flex min-h-full flex-col bg-cream pb-20 pt-20 text-ink md:pb-0" suppressHydrationWarning>
-        <Header />
-        <div className="flex flex-1 flex-col">{children}</div>
-        <SiteFooter />
+      <body className="flex min-h-full flex-col bg-cream text-ink" suppressHydrationWarning>
+        <SiteChrome>{children}</SiteChrome>
       </body>
     </html>
   );

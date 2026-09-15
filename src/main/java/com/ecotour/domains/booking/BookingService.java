@@ -5,6 +5,9 @@ import com.ecotour.domains.catalog.schedules.OccurrenceStatus;
 import com.ecotour.domains.catalog.schedules.ScheduleOccurrence;
 import com.ecotour.domains.catalog.schedules.ScheduleOccurrenceRepository;
 import com.ecotour.domains.identity.User;
+import com.ecotour.domains.identity.UserRole;
+import com.ecotour.domains.participation.MissionParticipation;
+import com.ecotour.shared.api.ForbiddenException;
 import com.ecotour.domains.identity.UserRepository;
 import com.ecotour.domains.participation.MissionParticipationRepository;
 import com.ecotour.shared.api.ResourceConflictException;
@@ -46,6 +49,25 @@ public class BookingService {
         List<Booking> items = bookings.findAll();
         items.forEach(this::initialize);
         return items;
+    }
+
+    @Transactional(readOnly = true)
+    public List<Booking> listFor(User actor) {
+        List<Booking> items = actor.getRole() == UserRole.ADMIN ? bookings.findAll()
+                : actor.getRole() == UserRole.HOST ? bookings.findByOccurrence_Experience_Host_IdOrderByBookedAtDesc(actor.getId())
+                : bookings.findByUser_IdOrderByBookedAtDesc(actor.getId());
+        items.forEach(this::initialize);
+        return items;
+    }
+
+    @Transactional(readOnly = true)
+    public Booking getFor(User actor, UUID id) {
+        Booking booking = get(id);
+        if (actor.getRole() != UserRole.ADMIN && !booking.getUser().getId().equals(actor.getId())
+                && !(actor.getRole() == UserRole.HOST && booking.getOccurrence().getExperience().getHost().getId().equals(actor.getId()))) {
+            throw new ForbiddenException("This booking is not accessible to your account");
+        }
+        return booking;
     }
 
     @Transactional(readOnly = true)
@@ -110,6 +132,7 @@ public class BookingService {
                 Instant.now()
         );
         Booking saved = bookings.save(booking);
+        participations.save(MissionParticipation.hosted(managedTraveler, experience.getMission(), saved));
         refreshOccurrenceFill(occurrence);
         initialize(saved);
         return saved;

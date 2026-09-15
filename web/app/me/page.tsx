@@ -38,6 +38,7 @@ export default async function MePage() {
           </dl>
         </BaseCard>
         <div className="flex flex-wrap gap-3">
+          {(session.user.role ?? session.role) === 'HOST' && <Button href="/host">Host workspace</Button>}
           <Button href="/" variant="secondary">
             Discover
           </Button>

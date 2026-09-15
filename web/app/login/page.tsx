@@ -8,10 +8,12 @@ import { Container } from "@/app/pages/layout/container";
 import { Button } from "@/app/pages/components/button";
 import { Input } from "@/app/pages/components/form-controls";
 import { Divider } from "@/app/pages/components/divider";
+import { authReturnTo } from '@/lib/auth-return-to';
 
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const params = await searchParams;
   const message = loginErrorMessage(params.error);
+  const returnTo = authReturnTo(params.callbackUrl);
 
   async function login(formData: FormData) {
     "use server";
@@ -21,11 +23,11 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       await signIn("credentials", {
         email,
         password,
-        redirectTo: "/me",
+        redirectTo: returnTo,
       });
     } catch (error) {
       if (error instanceof AuthError) {
-        redirect(`/login?error=${encodeURIComponent(error.type)}`);
+        redirect(`/login?error=${encodeURIComponent(error.type)}&callbackUrl=${encodeURIComponent(returnTo)}`);
       }
       throw error;
     }
@@ -46,7 +48,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
             {message}
           </p>
         ) : null}
-        <GoogleSignInButton />
+        <GoogleSignInButton returnTo={returnTo} />
         <div className="flex items-center gap-3 text-xs uppercase tracking-wide text-muted">
           <Divider className="flex-1" />
           or email

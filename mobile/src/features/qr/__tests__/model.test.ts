@@ -8,5 +8,5 @@ test('accepts backend token or payload URL without following that URL', () => {
 test.each(['javascript:alert(1)', 'garbage', 'https://example.com', `https://example.com/admin?t=${token}`, ''])('rejects invalid payload %s', value => expect(extractQrToken(value)).toBeNull());
 test('SUCCESS alone does not claim verification or completion', () => {
   const summary = scanSummary(scanFixture);
-  expect(summary.verification).toContain('Chưa ghi nhận'); expect(summary.completion).toContain('không làm thay đổi');
+  expect(summary.verification).toContain('No verification'); expect(summary.completion).toContain('does not complete');
 });

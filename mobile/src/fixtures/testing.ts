@@ -1,5 +1,10 @@
 // Synthetic test fixtures only. Production screens never import this file.
-import type { MissionDto, ScanDto, UserDto } from '../services/api/dto';
+import type { BookingDto, ExperienceDto, MissionDto, OccurrenceDto, ScanDto, UserDto } from '../services/api/dto';
+
+export const registrationFixture = { displayName: 'Test traveler', email: 'traveler@example.test', password: 'TestPassword#2026' };
 export const userFixture: UserDto = { id: 'test-user', email: 'traveler@example.test', displayName: 'Test traveler', role: 'TRAVELER' };
-export const missionFixture: MissionDto = { id: 'c3333333-3333-4333-8333-333333333333', communityId: 'test-community', title: 'Mission kiểm thử', slug: 'test-mission', description: null, status: 'PUBLISHED', createdAt: '2026-09-01T00:00:00Z', updatedAt: '2026-09-01T00:00:00Z' };
+export const missionFixture: MissionDto = { id: 'c3333333-3333-4333-8333-333333333333', communityId: 'test-community', title: 'Coffee Mission', slug: 'test-mission', description: null, status: 'PUBLISHED', createdAt: '2026-09-01T00:00:00Z', updatedAt: '2026-09-01T00:00:00Z' };
+export const experienceFixture: ExperienceDto = { id: 'e5555555-5555-4555-8555-555555555555', missionId: missionFixture.id, hostId: 'host-test', title: 'Coffee Harvest Experience', description: 'Pick coffee cherries with a host.', price: 250000, currency: 'VND', defaultSlotCapacity: 6, status: 'PUBLISHED', createdAt: '2026-09-01T00:00:00Z', updatedAt: '2026-09-01T00:00:00Z' };
+export const occurrenceFixture: OccurrenceDto = { id: 'o6666666-6666-4666-8666-666666666666', experienceId: experienceFixture.id, availabilityRuleId: null, startsAt: '2026-10-01T02:00:00Z', endsAt: '2026-10-01T05:00:00Z', capacity: 6, status: 'AVAILABLE', createdAt: '2026-09-01T00:00:00Z', updatedAt: '2026-09-01T00:00:00Z' };
+export const bookingFixture: BookingDto = { id: 'b7777777-7777-4777-8777-777777777777', userId: userFixture.id, occurrenceId: occurrenceFixture.id, quantity: 2, unitPrice: 250000, discountAmount: 0, voucherCode: null, totalAmount: 500000, currency: 'VND', status: 'CONFIRMED', bookedAt: '2026-09-15T02:00:00Z', createdAt: '2026-09-15T02:00:00Z', updatedAt: '2026-09-15T02:00:00Z' };
 export const scanFixture: ScanDto = { result: 'SUCCESS', qrCodeId: 'test-qr', missions: [], verificationId: null, participationId: null, participationStatus: null, verificationRecorded: false, completionChanged: false, message: 'QR accepted' };
